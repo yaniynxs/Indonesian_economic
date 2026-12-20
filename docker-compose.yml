@@ -1,0 +1,118 @@
+name: indonesia-economy
+
+services:
+
+  postgres-airflow:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow_pg_data:/var/lib/postgresql/data
+
+  postgres-target:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5435:5432"
+    volumes:
+      - target_pg_data:/var/lib/postgresql/data
+
+  airflow-init:
+    image: apache/airflow:3.0.6
+    command: airflow db migrate
+    depends_on:
+      - postgres-airflow
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${POSTGRES_PASSWORD}@postgres-airflow/airflow
+
+  airflow-api:
+    image: apache/airflow:3.0.6
+    command: api-server
+    restart: unless-stopped
+
+    depends_on:
+      - airflow-init
+
+    ports:
+      - "8081:8080"
+
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${POSTGRES_PASSWORD}@postgres-airflow/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: admin:admin
+
+      AIRFLOW__API_AUTH__JWT_SECRET: indonesia-economy-jwt-secret
+      AIRFLOW__API__SECRET_KEY: indonesia-economy-api-secret
+
+      TARGET_PG_URI: ${TARGET_PG_URI}
+      BPS_API_KEY: ${BPS_API_KEY:-}
+      SECTORS_API_KEY: ${SECTORS_API_KEY:-}
+
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./airflow_passwords.json:/opt/airflow/simple_auth_manager_passwords.json.generated
+
+  airflow-scheduler:
+    image: apache/airflow:3.0.6
+    command: scheduler
+    restart: unless-stopped
+
+    depends_on:
+      - airflow-api
+
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${POSTGRES_PASSWORD}@postgres-airflow/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+
+      AIRFLOW__API_AUTH__JWT_SECRET: indonesia-economy-jwt-secret
+      AIRFLOW__API__SECRET_KEY: indonesia-economy-api-secret
+
+      AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api:8080/execution/
+      AIRFLOW__API__BASE_URL: http://airflow-api:8080
+
+      TARGET_PG_URI: ${TARGET_PG_URI}
+      BPS_API_KEY: ${BPS_API_KEY:-}
+      SECTORS_API_KEY: ${SECTORS_API_KEY:-}
+
+    volumes:
+      - ./dags:/opt/airflow/dags
+
+  airflow-dag-processor:
+    image: apache/airflow:3.0.6
+    command: dag-processor
+    restart: unless-stopped
+
+    depends_on:
+      - airflow-api
+
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${POSTGRES_PASSWORD}@postgres-airflow/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+
+      AIRFLOW__API_AUTH__JWT_SECRET: indonesia-economy-jwt-secret
+      AIRFLOW__API__SECRET_KEY: indonesia-economy-api-secret
+
+      AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api:8080/execution/
+      AIRFLOW__API__BASE_URL: http://airflow-api:8080
+
+      TARGET_PG_URI: ${TARGET_PG_URI}
+      BPS_API_KEY: ${BPS_API_KEY:-}
+      SECTORS_API_KEY: ${SECTORS_API_KEY:-}
+
+    volumes:
+      - ./dags:/opt/airflow/dags
+
+volumes:
+  airflow_pg_data:
+  target_pg_data:
